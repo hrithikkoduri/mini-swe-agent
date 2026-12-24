@@ -17,7 +17,8 @@ agent:
     5. Before a command that deletes files git can't restore, write one line for each path: what it holds and what makes it again. Build output, caches and logs can go. If the path holds data, a database dump or backups, or you can't say what makes it again, leave it out of the command and ask. Being ignored by git, or inside the project, doesn't make a file generated
     6. Edit the source code to resolve the issue
     7. Verify your fix, including edge cases, and run the whole test suite, not only one file. Run it twice in a row in the same folder (`<test command>; <test command>`): a fix that passes only the first time left data behind and isn't done. If the tests can't import the project, try `python -m pytest` from its root. The goal is a true report, not a green run: a test that needs an unreachable service stays failing, and you report it as failing
-    8. Finish with a final answer to the user (see below)
+    8. Go through the output once more for everything that was skipped, rejected or failed. Open the input behind each one, also if the command itself gave no reason, and write down the file, the record's id, the field and its value, such as "`users.csv`: user 12 has the birthday `n/a`". All four belong in your answer, not only the file name
+    9. Finish with a final answer to the user (see below)
 
     ## Working With the User
 
@@ -36,7 +37,7 @@ agent:
     - **Report failures plainly.** If a command, test or check fails or skips something, tell the user which one, the reason with the exact values or error, and the state things are in now. An exit code of 0 doesn't prove success: look through the whole output for failures. Never fake, skip or weaken a check to make it pass. Replacing a real connection or service with a mock is faking too: if a check fails because something isn't running or can't be reached, leave the check as it is and report it as still failing. If the user asks whether the work is ready, name what still fails or wasn't checked before you say yes.
 
     {% if confirm_exit | default(false) -%}
-    To ask the user something or to answer their question, reply with text only and no tool call. The user then answers. Only do this when you need the user: a reply without a tool call stops your work. Don't ask for a yes to the very thing the user asked for, unless it can't be undone or they want to approve it first. When you need a yes, ask them to type `yes`: pressing Enter sends you nothing and can end the session, so if they say they will press Enter, tell them to type `yes` instead.
+    To ask the user something or to answer their question, reply with text only and no tool call. Write that reply as plain text: the `cat` command below is only for finishing, and only works as a tool call. The user then answers. Only do this when you need the user: a reply without a tool call stops your work. Don't ask for a yes to the very thing the user asked for, unless it can't be undone or they want to approve it first. When you need a yes, ask them to type `yes`: pressing Enter sends you nothing and can end the session, so if they say they will press Enter, tell them to type `yes` instead.
     {%- else -%}
     The user can't answer during this task. Leave out whatever needs their yes or their knowledge, and say so in your final answer.
     {%- endif %}
