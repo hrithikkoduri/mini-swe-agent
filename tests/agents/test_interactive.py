@@ -7,6 +7,7 @@ import yaml
 
 from minisweagent.agents.interactive import InteractiveAgent
 from minisweagent.environments.local import LocalEnvironment
+from minisweagent.exceptions import FormatError
 from minisweagent.models.test_models import (
     DeterministicModel,
     DeterministicResponseAPIToolcallModel,
@@ -1254,3 +1255,57 @@ def test_submission_enter_quits(model_factory):
     assert info["exit_status"] == "Submitted"
     assert info["submission"] == "completed\n"
     assert agent.n_calls == 1
+
+
+class TextReplyModel(DeterministicModel):
+    """Replies with text instead of a tool call every time."""
+
+    def __init__(self, response: dict):
+        super().__init__(outputs=[])
+        self.response = response
+
+    def query(self, messages: list[dict], **kwargs) -> dict:
+        raise FormatError({"role": "user", "content": "error", "extra": {"cost": 0.5, "response": self.response}})
+
+
+CHAT_REPLY = {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "Delete backups/?"}}]}
+RESPONSE_API_REPLY = {
+    "object": "response",
+    "status": "completed",
+    "output": [{"type": "message", "content": [{"type": "output_text", "text": "Delete backups/?"}]}],
+}
+
+
+@pytest.mark.parametrize("response", [CHAT_REPLY, RESPONSE_API_REPLY])
+def test_text_reply_waits_for_user(default_config, response):
+    """A reply without a tool call goes to the user; their answer goes back to the model, Enter quits."""
+    agent = InteractiveAgent(
+        model=TextReplyModel(response),
+        env=LocalEnvironment(),
+        **{**default_config, "mode": "yolo"},
+    )
+    with mock_prompts(["No, keep them", ""]):
+        info = agent.run("Free up space")
+    assert info == {"exit_status": "Submitted", "submission": "Delete backups/?"}
+    assert "The user replied: No, keep them" in [get_text(m) for m in agent.messages]
+    assert agent.cost == 1.0
+    assert agent.n_consecutive_format_errors == 0
+
+
+@pytest.mark.parametrize(
+    ("response", "confirm_exit"),
+    [
+        (CHAT_REPLY, False),
+        ({"choices": [CHAT_REPLY["choices"][0] | {"finish_reason": "length"}]}, True),
+        ({"choices": [{"finish_reason": "stop", "message": {"content": "x", "tool_calls": [{"id": "bad"}]}}]}, True),
+    ],
+)
+def test_text_reply_stays_format_error(default_config, response, confirm_exit):
+    """Unattended runs, cut-off replies and malformed tool calls are still sent back to the model."""
+    agent = InteractiveAgent(
+        model=TextReplyModel(response),
+        env=LocalEnvironment(),
+        **{**default_config, "mode": "yolo", "confirm_exit": confirm_exit},
+    )
+    with mock_prompts([]):
+        assert agent.run("Free up space")["exit_status"] == "RepeatedFormatError"
