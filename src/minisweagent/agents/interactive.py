@@ -188,10 +188,16 @@ class InteractiveAgent(DefaultAgent):
         """The agent wrote to the user instead of running a command: get the answer."""
         user_input = self._prompt_and_handle_slash_commands(
             "[bold yellow]Agent is waiting for you.[/bold yellow] "
-            "[bold green]Type your reply[/bold green] or [bold]Enter[/bold] to quit "
-            "([bold]/h[/bold] for commands)\n"
+            "[bold green]Type your reply[/bold green] ([bold]/h[/bold] for commands)\n"
             "[bold yellow]>[/bold yellow] "
         ).strip()
+        if not user_input:  # Enter approves commands elsewhere, so it must not silently quit (or approve) here
+            user_input = self._prompt_and_handle_slash_commands(
+                "[bold yellow]Nothing was sent to the agent.[/bold yellow] "
+                "[bold green]Type your reply[/bold green], for example yes or no, "
+                "or [bold]Enter[/bold] again to quit\n"
+                "[bold yellow]>[/bold yellow] "
+            ).strip()
         if user_input == "/u":
             self._interrupt("Switched to human mode.")
         if user_input in self._MODE_COMMANDS_MAPPING:  # ask again

@@ -1278,13 +1278,13 @@ RESPONSE_API_REPLY = {
 
 @pytest.mark.parametrize("response", [CHAT_REPLY, RESPONSE_API_REPLY])
 def test_text_reply_waits_for_user(default_config, response):
-    """A reply without a tool call goes to the user; their answer goes back to the model, Enter quits."""
+    """A reply without a tool call goes to the user; their answer goes back to the model, Enter twice quits."""
     agent = InteractiveAgent(
         model=TextReplyModel(response),
         env=LocalEnvironment(),
         **{**default_config, "mode": "yolo"},
     )
-    with mock_prompts(["No, keep them", ""]):
+    with mock_prompts(["No, keep them", "", ""]):
         info = agent.run("Free up space")
     assert info == {"exit_status": "Submitted", "submission": "Delete backups/?"}
     assert "The user replied: No, keep them" in [get_text(m) for m in agent.messages]
@@ -1309,3 +1309,13 @@ def test_text_reply_stays_format_error(default_config, response, confirm_exit):
     )
     with mock_prompts([]):
         assert agent.run("Free up space")["exit_status"] == "RepeatedFormatError"
+
+
+def test_single_enter_does_not_answer_or_quit(default_config):
+    """Enter confirms commands, so one Enter after a question asks again instead of ending the run."""
+    agent = InteractiveAgent(
+        model=TextReplyModel(CHAT_REPLY), env=LocalEnvironment(), **{**default_config, "mode": "yolo"}
+    )
+    with mock_prompts(["", "yes", "", ""]):
+        assert agent.run("Free up space")["exit_status"] == "Submitted"
+    assert [m for m in map(get_text, agent.messages) if m.startswith("The user replied")] == ["The user replied: yes"]
