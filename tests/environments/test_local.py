@@ -10,6 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from minisweagent.environments.local import LocalEnvironment, LocalEnvironmentConfig
+from minisweagent.exceptions import Submitted
 
 
 def test_local_environment_config_defaults():
@@ -262,3 +263,13 @@ def test_local_environment_shell_features():
     result = env.execute({"command": "echo $(echo 'nested')"})
     assert result["returncode"] == 0
     assert "nested" in result["output"]
+
+
+def test_finish_marker_only_counts_in_the_command(tmp_path):
+    """Reading a file that starts with the marker must not end the run."""
+    (tmp_path / "notes.md").write_text("COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nstill open: tests\n")
+    env = LocalEnvironment(cwd=str(tmp_path))
+    assert "still open" in env.execute({"command": "cat notes.md"})["output"]
+    with pytest.raises(Submitted) as e:
+        env.execute({"command": "echo COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT && echo done"})
+    assert e.value.messages[0]["extra"]["submission"] == "done\n"

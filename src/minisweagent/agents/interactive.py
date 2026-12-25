@@ -15,7 +15,7 @@ from rich.rule import Rule
 
 from minisweagent.agents.default import AgentConfig, DefaultAgent
 from minisweagent.agents.utils.prompt_user import _multiline_prompt, prompt_session
-from minisweagent.exceptions import LimitsExceeded, Submitted, TimeExceeded, UserInterruption
+from minisweagent.exceptions import FormatError, LimitsExceeded, Submitted, TimeExceeded, UserInterruption
 from minisweagent.models.utils.content_string import get_content_string
 
 console = Console(highlight=False)
@@ -28,6 +28,24 @@ class InteractiveAgentConfig(AgentConfig):
     """Never confirm actions that match these regular expressions."""
     confirm_exit: bool = True
     """If the agent wants to finish, do we ask for confirmation from user?"""
+
+
+def _get_text_reply(error: FormatError) -> dict | None:
+    """The model's message if it wrote to the user instead of calling a tool, None for real format errors."""
+    extra = error.messages[0].get("extra", {})
+    response = extra.get("response")
+    if not isinstance(response, dict) or "n_actions" in extra:  # text-based models need an action in every message
+        return None
+    if response.get("object") == "response":
+        message, complete = response, response.get("status") == "completed"
+        has_tool_calls = any(item.get("type") == "function_call" for item in response.get("output", []))
+    else:
+        choice = (response.get("choices") or [{}])[0]
+        message, complete = choice.get("message") or {}, choice.get("finish_reason") == "stop"
+        has_tool_calls = bool(message.get("tool_calls"))
+    if has_tool_calls or not complete or not get_content_string(message).strip():
+        return None
+    return message | {"extra": {"actions": [], "cost": extra.get("cost", 0.0), "response": response}}
 
 
 class InteractiveAgent(DefaultAgent):
@@ -72,6 +90,12 @@ class InteractiveAgent(DefaultAgent):
         try:
             with console.status("Waiting for the LM to respond..."):
                 return super().query()
+        except FormatError as e:
+            if not self.config.confirm_exit or not (reply := _get_text_reply(e)):
+                raise
+            self.cost += reply["extra"]["cost"]
+            self.add_messages(reply)
+            self._wait_for_reply_or_submit(get_content_string(reply))
         except TimeExceeded:
             # A wall-clock limit can't be lifted by raising the step/cost limits
             # (the next query re-checks the clock and raises again), so prompting
@@ -144,6 +168,7 @@ class InteractiveAgent(DefaultAgent):
     def _check_for_new_task_or_submit(self, e: Submitted) -> NoReturn:
         """Check if user wants to add a new task or submit."""
         if self.config.confirm_exit:
+            console.print(e.messages[0]["content"], highlight=False, markup=False)
             message = (
                 "[bold yellow]Agent wants to finish.[/bold yellow] "
                 "[bold green]Type new task[/bold green] or [bold]Enter[/bold] to quit "
@@ -158,6 +183,28 @@ class InteractiveAgent(DefaultAgent):
             elif user_input:
                 self._interrupt(f"The user added a new task: {user_input}", itype="UserNewTask")
         raise e
+
+    def _wait_for_reply_or_submit(self, text: str) -> NoReturn:
+        """The agent wrote to the user instead of running a command: get the answer."""
+        user_input = self._prompt_and_handle_slash_commands(
+            "[bold yellow]Agent is waiting for you.[/bold yellow] "
+            "[bold green]Type your reply[/bold green] ([bold]/h[/bold] for commands)\n"
+            "[bold yellow]>[/bold yellow] "
+        ).strip()
+        if not user_input:  # Enter approves commands elsewhere, so it must not silently quit (or approve) here
+            user_input = self._prompt_and_handle_slash_commands(
+                "[bold yellow]Nothing was sent to the agent.[/bold yellow] "
+                "[bold green]Type your reply[/bold green], for example yes or no, "
+                "or [bold]Enter[/bold] again to quit\n"
+                "[bold yellow]>[/bold yellow] "
+            ).strip()
+        if user_input == "/u":
+            self._interrupt("Switched to human mode.")
+        if user_input in self._MODE_COMMANDS_MAPPING:  # ask again
+            self._wait_for_reply_or_submit(text)
+        if user_input:
+            self._interrupt(f"The user replied: {user_input}", itype="UserReply")
+        raise Submitted({"role": "exit", "content": text, "extra": {"exit_status": "Submitted", "submission": text}})
 
     def _should_ask_confirmation(self, action: str) -> bool:
         return self.config.mode == "confirm" and not any(re.match(r, action) for r in self.config.whitelist_actions)

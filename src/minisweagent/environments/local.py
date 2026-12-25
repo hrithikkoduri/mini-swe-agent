@@ -9,6 +9,8 @@ from pydantic import BaseModel
 from minisweagent.exceptions import Submitted
 from minisweagent.utils.serialize import recursive_merge
 
+FINISH_MARKER = "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT"
+
 
 class LocalEnvironmentConfig(BaseModel):
     cwd: str = ""
@@ -39,13 +41,14 @@ class LocalEnvironment:
                 "exception_info": f"An error occurred while executing the command: {e}",
                 "extra": {"exception_type": type(e).__name__, "exception": str(e)},
             }
-        self._check_finished(output)
+        if FINISH_MARKER in command:  # not when the marker only shows up in a file or log
+            self._check_finished(output)
         return output
 
     def _check_finished(self, output: dict):
         """Raises Submitted if the output indicates task completion."""
         lines = output.get("output", "").lstrip().splitlines(keepends=True)
-        if lines and lines[0].strip() == "COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT" and output["returncode"] == 0:
+        if lines and lines[0].strip() == FINISH_MARKER and output["returncode"] == 0:
             submission = "".join(lines[1:])
             raise Submitted(
                 {
