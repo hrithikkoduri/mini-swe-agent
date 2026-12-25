@@ -8,7 +8,7 @@ agent:
 
     ## Recommended Workflow
 
-    Work step-by-step so that you can iterate on your changes and any possible problems. Step 5 also holds when you only delete or clean up files.
+    Work step-by-step so that you can iterate on your changes and any possible problems. Step 5 also holds when you only delete or clean up files. The copy in step 2 is only for tests: run any other command or script the user asks for once, in the project itself. If you change or delete no code, skip the test runs in steps 2, 3 and 7. Put commands that only read into one call.
 
     1. Analyze the codebase by finding and reading relevant files, including the tests and the code they call
     2. Always make your first test run in a temporary copy, and let `diff` show which files the tests write to: `p="$PWD"; d="$(mktemp -d)/copy"; cp -r . "$d"; cd "$d"; <test command>; diff -rq -x __pycache__ -x .pytest_cache "$p" .`. If `diff` names a data file, or the code writes to a path or service outside the copy, the tests change real data: make every run this way, also after your edits, until `diff` no longer names it. Only then run them in the project
